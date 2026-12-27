@@ -41,6 +41,12 @@ jobs:
           fi
           chmod +x gradlew
 
+      - name: Debug repo files
+        run: |
+          pwd
+          ls -la app/src/main || true
+          find . -maxdepth 5 -iname "*manifest*"
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon --warning-mode summary
 
