@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>Food Reflex Royale V2 - Cartoon TV Show Edition</title>
+<title>Food Reflex Royale V3 - 8-Round Cartoon Show</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
   html, body {
@@ -41,23 +41,42 @@
   window.addEventListener('resize', resize);
   resize();
 
-  // ================= CARTOON TV-SHOW AUDIO ENGINE =================
+  // ================= PERSISTENT STORAGE =================
+  const STORAGE_KEY = 'food_reflex_royale_v3';
+  const saved = (() => {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); }
+    catch { return {}; }
+  })();
+  const stats = {
+    bestScore: saved.bestScore || 0,
+    tournaments: saved.tournaments || 0,
+    bgmEnabled: saved.bgmEnabled !== undefined ? saved.bgmEnabled : true,
+    autoMode: saved.autoMode !== undefined ? saved.autoMode : true
+  };
+  function saveStats() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(stats)); } catch {}
+  }
+
+  // ================= COPYRIGHT-FREE PROCEDURAL AUDIO =================
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
+  let bgmTimer = null;
+  let bgmStep = 0;
 
   function initAudio() {
     if (!audioCtx) audioCtx = new AudioCtx();
     if (audioCtx.state === 'suspended') audioCtx.resume();
+    startBGM();
   }
 
-  function tone(freq, type = 'sine', dur = 0.15, vol = 0.22, slideTo = null, delay = 0) {
+  function tone(freq, type = 'sine', dur = 0.15, vol = 0.2, slideTo = null, delay = 0) {
     if (!audioCtx) return;
     const t = audioCtx.currentTime + delay;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
     gain.gain.setValueAtTime(vol, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
@@ -66,46 +85,80 @@
     osc.stop(t + dur);
   }
 
-  const SFX = {
-    count: (step) => tone(380 + step * 110, 'triangle', 0.14, 0.24, 340 + step * 110),
-    go: () => {
-      tone(587, 'square', 0.12, 0.22, 880, 0);
-      tone(880, 'square', 0.25, 0.26, 1174, 0.08);
-    },
-    bait: () => {
-      tone(320, 'sawtooth', 0.18, 0.25, 140, 0);
-      tone(220, 'sawtooth', 0.28, 0.25, 95, 0.14);
-    },
-    grab: () => {
-      tone(300, 'sine', 0.14, 0.3, 920, 0);
-      tone(700, 'triangle', 0.12, 0.2, 1200, 0.06);
-    },
-    steal: () => {
-      tone(650, 'sawtooth', 0.1, 0.24, 1300, 0);
-      tone(950, 'square', 0.14, 0.24, 1650, 0.07);
-    },
-    spicy: () => {
-      for (let i = 0; i < 4; i++) tone(400 - i * 50, 'sawtooth', 0.12, 0.26, 120, i * 0.07);
-    },
-    elim: () => {
-      tone(440, 'triangle', 0.22, 0.3, 220, 0);
-      tone(220, 'sawtooth', 0.45, 0.32, 75, 0.18);
-    },
-    roundBanner: () => {
-      [440, 554, 659, 880].forEach((f, i) => tone(f, 'triangle', 0.18, 0.22, null, i * 0.07));
-    },
-    win: () => {
-      [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 'triangle', 0.3, 0.28, null, i * 0.1));
+  function drum(type = 'kick') {
+    if (!audioCtx || !stats.bgmEnabled) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    if (type === 'kick') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(140, t);
+      osc.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+      gain.gain.setValueAtTime(0.18, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.14);
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(900, t);
+      gain.gain.setValueAtTime(0.04, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(t); osc.stop(t + 0.045);
     }
+  }
+
+  function startBGM() {
+    if (bgmTimer) return;
+    const scale = [261.63, 329.63, 392.00, 523.25, 392.00, 440.00, 392.00, 329.63];
+    const bass  = [130.81, 130.81, 164.81, 196.00, 146.83, 146.83, 196.00, 196.00];
+    bgmTimer = setInterval(() => {
+      if (!audioCtx || !stats.bgmEnabled || audioCtx.state !== 'running') return;
+      const idx = bgmStep % scale.length;
+      const tempoBoost = (state === 'PLAYING' && ROUNDS[roundIdx]?.mode === 'REVERSE') ? 1.18 : 1.0;
+      if (bgmStep % 2 === 0) drum('kick');
+      drum('hat');
+      tone(bass[idx], 'triangle', 0.16 / tempoBoost, 0.075);
+      if (bgmStep % 2 === 1) {
+        tone(scale[idx], 'sine', 0.12 / tempoBoost, 0.045);
+      }
+      bgmStep++;
+    }, 240);
+  }
+
+  const SFX = {
+    count: (step) => tone(380 + step * 110, 'triangle', 0.14, 0.22, 340 + step * 110),
+    go: () => { tone(587, 'square', 0.12, 0.2, 880, 0); tone(880, 'square', 0.22, 0.22, 1174, 0.07); },
+    bait: () => { tone(320, 'sawtooth', 0.16, 0.2, 140, 0); tone(210, 'sawtooth', 0.24, 0.2, 95, 0.12); },
+    grab: () => { tone(320, 'sine', 0.13, 0.24, 920, 0); tone(700, 'triangle', 0.12, 0.18, 1200, 0.06); },
+    steal: () => { tone(650, 'sawtooth', 0.1, 0.2, 1300, 0); tone(950, 'square', 0.13, 0.2, 1650, 0.07); },
+    spicy: () => { for (let i = 0; i < 4; i++) tone(400 - i * 50, 'sawtooth', 0.11, 0.22, 120, i * 0.07); },
+    elim: () => { tone(440, 'triangle', 0.2, 0.26, 220, 0); tone(220, 'sawtooth', 0.4, 0.26, 75, 0.16); },
+    banner: () => { [440, 554, 659, 880].forEach((f, i) => tone(f, 'triangle', 0.16, 0.18, null, i * 0.06)); },
+    win: () => { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 'triangle', 0.26, 0.22, null, i * 0.09)); }
   };
 
-  // ================= 5-STAGE TOURNAMENT (3 MIN 50 SEC) =================
+  // ================= INLINE SVG SPRITE CACHE =================
+  const svgSprite = (svg) => {
+    const img = new Image();
+    img.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    return img;
+  };
+  const SPRITES = {
+    trophy: svgSprite(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#FFD166" stroke="#140F2D" stroke-width="4" d="M18 10h28v18c0 9-6 15-14 15s-14-6-14-15V10zm-8 6h8v10c-5 0-8-4-8-10zm36 0h8c0 6-3 10-8 10V16z"/><rect x="27" y="43" width="10" height="8" fill="#FF9F1C" stroke="#140F2D" stroke-width="3"/><rect x="18" y="51" width="28" height="7" rx="3" fill="#FFD166" stroke="#140F2D" stroke-width="3"/></svg>`),
+    flame: svgSprite(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#FF5400" stroke="#140F2D" stroke-width="4" d="M34 6c2 11-7 17-7 24 0 3 2 5 5 5 4 0 7-4 7-9 7 6 13 14 13 23 0 11-9 19-20 19S12 50 12 39c0-14 12-24 22-33z"/><path fill="#FFD166" d="M32 35c5 4 8 9 8 14 0 5-4 9-8 9s-8-4-8-9c0-5 3-10 8-14z"/></svg>`)
+  };
+
+  // ================= 8-ROUND TOURNAMENT (~5 MIN 10 SEC) =================
   const ROUNDS = [
-    { id: 1, title: "ROUND 1/5: JUICE NUMBER AUCTION!", rule: "GUESS THE SECRET JUICE CODE (100–200)!", mode: "NUMBER", duration: 44, speed: 1.0, elim: true },
-    { id: 2, title: "ROUND 2/5: SPIN TABLE ROULETTE!", rule: "SPIN THE WHEEL FOR FEAST OR LAVA!", mode: "SPIN", duration: 46, speed: 1.15, elim: true },
-    { id: 3, title: "ROUND 3/5: BALL & BOTTLE REFLEX!", rule: "GRAB ON GREEN BALL • DON'T FALL FOR RED!", mode: "REFLEX", duration: 46, speed: 1.25, elim: true },
-    { id: 4, title: "ROUND 4/5: STEAL THE BITE!", rule: "TAP FAST TO SNATCH FOOD FROM THE WINNER!", mode: "STEAL", duration: 48, speed: 1.4, elim: true },
-    { id: 5, title: "FINAL 5/5: REVERSE SUDDEN DEATH!", rule: "REVERSE RULE: RED = GRAB! GREEN = TRAP!", mode: "REVERSE", duration: 46, speed: 1.65, elim: false }
+    { id: 1, title: "ROUND 1/8: JUICE NUMBER AUCTION!", rule: "GUESS THE SECRET CODE (100–200)!", mode: "NUMBER", duration: 36, speed: 1.0, elim: true },
+    { id: 2, title: "ROUND 2/8: SPIN TABLE ROULETTE!", rule: "SPIN FOR FEAST, STEAL OR LAVA!", mode: "SPIN", duration: 38, speed: 1.1, elim: true },
+    { id: 3, title: "ROUND 3/8: BALL & BOTTLE REFLEX!", rule: "GRAB ON GREEN • AVOID RED BAIT!", mode: "REFLEX", duration: 38, speed: 1.2, elim: true },
+    { id: 4, title: "ROUND 4/8: STEAL THE BITE!", rule: "SNATCH FOOD FROM THE WINNER!", mode: "STEAL", duration: 40, speed: 1.3, elim: true },
+    { id: 5, title: "ROUND 5/8: FLOOR IS LAVA!", rule: "HOT TILES BURN • STAY SHARP!", mode: "LAVA", duration: 40, speed: 1.35, elim: false },
+    { id: 6, title: "ROUND 6/8: FAKE FOOD ROULETTE!", rule: "REAL MEAL OR EXPLODING DECOY!", mode: "FAKE_FOOD", duration: 40, speed: 1.4, elim: false },
+    { id: 7, title: "ROUND 7/8: NOODLE TUG-OF-WAR!", rule: "PULL THE SPAGHETTI TO WIN!", mode: "TUG", duration: 40, speed: 1.45, elim: true },
+    { id: 8, title: "FINAL 8/8: REVERSE SUDDEN DEATH!", rule: "REVERSE: RED = GRAB! GREEN = TRAP!", mode: "REVERSE", duration: 40, speed: 1.65, elim: false }
   ];
 
   const DISHES = [
@@ -115,60 +168,46 @@
     { id: "chili", label: "INFERNO CHILI!!", pts: -50, hot: true }
   ];
 
-  // ================= GAME STATE =================
+  // ================= STATE =================
   let players = [];
   let state = "TITLE"; // TITLE, RULE_CARD, PLAYING, GAMEOVER
-  let youtubeAutoMode = true;
   let roundIdx = 0;
   let roundTimer = 0;
   let ruleCardTimer = 0;
   let totalElapsed = 0;
+  const TOTAL_TIME = ROUNDS.reduce((a, b) => a + b.duration, 0);
 
-  // Camera & Juice
-  let camZoom = 1.0;
-  let camX = W / 2;
-  let camY = H / 2;
-  let shake = 0;
-  let slowMo = 1.0;
+  let camZoom = 1.0, camX = W / 2, camY = H / 2, shake = 0, slowMo = 1.0;
+  let callouts = [], confetti = [];
 
-  let callouts = [];
-  let confetti = [];
-
-  // Sub-phase logic
   let bannerText = "1... 2... 3... GO!";
   let bannerSub = "[TAP TO GRAB!]";
-  let subPhase = "COUNTDOWN";
-  let subTimer = 0;
-  let countStep = 0;
-  let ballState = "WAIT"; // WAIT, GREEN, RED
-  let activeDish = DISHES[0];
-  let holderId = null;
+  let subPhase = "COUNTDOWN", subTimer = 0, countStep = 0;
+  let ballState = "WAIT", activeDish = DISHES[0], holderId = null;
 
-  // Number mode
-  let secretNum = 145;
-  let boxes = [];
-  let turnCursor = 0;
-
-  // Spin mode
-  let wheelAngle = 0;
-  let wheelVel = 0;
+  let secretNum = 145, boxes = [], turnCursor = 0;
+  let wheelAngle = 0, wheelVel = 0;
   const WHEEL_ITEMS = ["+70 PTS", "STEAL 60!", "LAVA -50", "+90 FEAST", "FREEZE!", "2X BITE!"];
+  let lavaTile = 1;
+  let tugPos = 0; // -100 .. +100
 
   function initPlayers() {
     players = [
       { id: 0, name: "STEVO", hoodie: "#FFD166", hair: "#7F4F24", cap: false, pts: 120, alive: true, x: 225, y: 455, lean: 0, reach: 0, stun: 0, eat: 0, mood: "HAPPY" },
-      { id: 1, name: "LEO", hoodie: "#38B000", hair: "#2B2D42", cap: false, pts: 120, alive: true, x: 455, y: 415, lean: 0, reach: 0, stun: 0, eat: 0, mood: "HAPPY" },
-      { id: 2, name: "KAI", hoodie: "#E63946", hair: "#1D1E2C", cap: true,  pts: 120, alive: true, x: 825, y: 415, lean: 0, reach: 0, stun: 0, eat: 0, mood: "ANGRY" },
-      { id: 3, name: "YOU", hoodie: "#0096C7", hair: "#582F0E", cap: false, pts: 120, alive: true, x: 1055, y: 455, lean: 0, reach: 0, stun: 0, eat: 0, mood: "NERVOUS" }
+      { id: 1, name: "LEO",   hoodie: "#38B000", hair: "#2B2D42", cap: false, pts: 120, alive: true, x: 455, y: 415, lean: 0, reach: 0, stun: 0, eat: 0, mood: "HAPPY" },
+      { id: 2, name: "KAI",   hoodie: "#E63946", hair: "#1D1E2C", cap: true,  pts: 120, alive: true, x: 825, y: 415, lean: 0, reach: 0, stun: 0, eat: 0, mood: "ANGRY" },
+      { id: 3, name: "YOU",   hoodie: "#0096C7", hair: "#582F0E", cap: false, pts: 120, alive: true, x: 1055, y: 455, lean: 0, reach: 0, stun: 0, eat: 0, mood: "NERVOUS" }
     ];
   }
 
-  function startNewTournament() {
+  function startTournament() {
     initPlayers();
     roundIdx = 0;
     totalElapsed = 0;
     callouts = [];
     confetti = [];
+    stats.tournaments++;
+    saveStats();
     beginRound(0);
   }
 
@@ -177,13 +216,14 @@
     const r = ROUNDS[roundIdx];
     roundTimer = r.duration;
     state = "RULE_CARD";
-    ruleCardTimer = 2.6;
+    ruleCardTimer = 2.2;
     subPhase = "COUNTDOWN";
-    subTimer = 0.9;
+    subTimer = 0.85;
     countStep = 0;
     ballState = "WAIT";
     holderId = null;
-    SFX.roundBanner();
+    tugPos = 0;
+    SFX.banner();
 
     players.forEach(p => {
       p.lean = 0; p.reach = 0; p.stun = 0; p.eat = 0;
@@ -192,6 +232,9 @@
 
     if (r.mode === "NUMBER") setupNumberCards();
     if (r.mode === "SPIN") { wheelVel = 16 + Math.random() * 8; bannerText = "SPINNING TABLE!"; }
+    if (r.mode === "LAVA") { lavaTile = Math.floor(Math.random() * 4); bannerText = "LAVA SHIFTING!"; }
+    if (r.mode === "FAKE_FOOD") { activeDish = DISHES[Math.random() < 0.5 ? 3 : 1]; bannerText = "REAL OR DECOY?"; }
+    if (r.mode === "TUG") { bannerText = "TUG THE NOODLE!"; }
   }
 
   function setupNumberCards() {
@@ -208,135 +251,131 @@
   }
 
   function popup(text, x, y, color = "#FFD166", rot = -0.08, scale = 1.0) {
-    callouts.push({ text, x, y, color, rot, scale, life: 1.4, vy: -48 });
+    callouts.push({ text, x, y, color, rot, scale, life: 1.35, vy: -48 });
   }
 
-  function burst(x, y, colors, count = 26) {
+  function burst(x, y, colors, count = 24) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const s = 90 + Math.random() * 280;
+      const s = 90 + Math.random() * 270;
       confetti.push({
-        x, y,
-        vx: Math.cos(a) * s,
-        vy: Math.sin(a) * s - 90,
-        w: 8 + Math.random() * 8,
-        h: 5 + Math.random() * 6,
-        rot: Math.random() * 6,
-        vrot: (Math.random() - 0.5) * 12,
-        color: colors[i % colors.length],
-        life: 0.8 + Math.random() * 0.5
+        x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 90,
+        w: 8 + Math.random() * 8, h: 5 + Math.random() * 6,
+        rot: Math.random() * 6, vrot: (Math.random() - 0.5) * 12,
+        color: colors[i % colors.length], life: 0.75 + Math.random() * 0.45
       });
     }
   }
 
-  function focusCamera(x, y, zoom = 1.24, slow = 0.42) {
+  function focusCamera(x, y, zoom = 1.24, slow = 0.45) {
     camX = x; camY = y; camZoom = zoom; slowMo = slow;
   }
 
-  // ================= ACTION HANDLER =================
   function triggerAction(pid) {
     const p = players[pid];
     if (!p || !p.alive || p.stun > 0 || state !== "PLAYING") return;
     const r = ROUNDS[roundIdx];
 
-    // 1. NUMBER GUESS MODE
     if (r.mode === "NUMBER" && subPhase === "ACTIVE") {
       const closed = boxes.filter(b => !b.open);
       if (!closed.length) return;
       const chosen = closed[Math.floor(Math.random() * closed.length)];
       chosen.open = true;
       p.lean = 1.0; p.reach = 1.0;
-
       if (chosen.win) {
-        SFX.win();
-        p.pts += 90;
-        p.eat = 1.8;
-        p.mood = "HAPPY";
+        SFX.win(); p.pts += 90; p.eat = 1.7; p.mood = "HAPPY";
         popup(`MATCH ${chosen.num}! +90`, p.x, p.y - 165, "#38B000", -0.06, 1.25);
-        burst(p.x, p.y - 70, ["#38B000", "#FFD166", "#FFFFFF"], 30);
+        burst(p.x, p.y - 70, ["#38B000", "#FFD166"], 26);
         focusCamera(p.x, p.y - 45, 1.22, 0.5);
-        subPhase = "COOLDOWN";
-        subTimer = 2.0;
+        subPhase = "COOLDOWN"; subTimer = 1.9;
       } else {
-        SFX.bait();
-        p.pts = Math.max(0, p.pts - 25);
-        p.stun = 1.5;
-        p.mood = "SHOCKED";
+        SFX.bait(); p.pts = Math.max(0, p.pts - 25); p.stun = 1.5; p.mood = "SHOCKED";
         popup(`WRONG (${chosen.num})!`, p.x, p.y - 155, "#E63946", 0.08, 1.05);
       }
       return;
     }
 
-    // 3, 4, 5. REFLEX / STEAL / REVERSE SUDDEN DEATH
-    if (r.mode === "REFLEX" || r.mode === "STEAL" || r.mode === "REVERSE") {
-      const validSignal = (r.mode === "REVERSE") ? (ballState === "RED") : (ballState === "GREEN");
-      const trapSignal  = (r.mode === "REVERSE") ? (ballState === "GREEN") : (ballState === "RED");
-
-      if (subPhase === "COUNTDOWN" || trapSignal) {
-        SFX.bait();
-        p.stun = 2.2;
-        p.mood = "SHOCKED";
-        p.pts = Math.max(0, p.pts - 35);
-        shake = 0.28;
-        popup(trapSignal ? "BAITED!! -35" : "TOO FAST!!", p.x, p.y - 165, "#E63946", 0.1, 1.2);
-        return;
+    if (r.mode === "LAVA") {
+      p.lean = 0.8;
+      if (pid === lavaTile) {
+        SFX.spicy(); p.stun = 1.8; p.pts = Math.max(0, p.pts - 35); shake = 0.25;
+        popup("LAVA BURN! -35", p.x, p.y - 160, "#FF5400", 0.07, 1.15);
+      } else {
+        SFX.grab(); p.pts += 25; p.eat = 1.0;
+        popup("SAFE +25", p.x, p.y - 155, "#38B000", -0.06, 1.0);
       }
+      return;
+    }
 
-      if (subPhase === "ACTIVE" && validSignal && holderId === null) {
-        p.lean = 1.0; p.reach = 1.0;
-        holderId = p.id;
+    if (r.mode === "FAKE_FOOD") {
+      p.lean = 1.0; p.reach = 1.0;
+      if (activeDish.hot) {
+        SFX.spicy(); p.stun = 2.0; p.pts = Math.max(0, p.pts - 45); shake = 0.3;
+        popup("DECOY BOMB! -45", p.x, p.y - 165, "#E63946", 0.09, 1.2);
+      } else {
+        SFX.grab(); p.pts += 70; p.eat = 1.6;
+        popup("REAL FEAST! +70", p.x, p.y - 165, "#38B000", -0.08, 1.2);
+        burst(W / 2, 490, ["#FFD166", "#38B000"], 20);
+      }
+      activeDish = DISHES[Math.random() < 0.45 ? 3 : 1];
+      return;
+    }
 
-        if (activeDish.hot) {
-          SFX.spicy();
-          p.stun = 2.4;
-          p.mood = "SHOCKED";
-          p.pts = Math.max(0, p.pts + activeDish.pts);
-          shake = 0.35;
-          popup(`SPICY LAVA! ${activeDish.pts}`, p.x, p.y - 170, "#FF5400", -0.08, 1.3);
-          burst(W / 2, 490, ["#FF5400", "#FFD166"], 28);
-          focusCamera(p.x, p.y - 40, 1.26, 0.4);
-          subPhase = "COOLDOWN";
-          subTimer = 2.1;
+    if (r.mode === "TUG") {
+      const dir = pid < 2 ? -1 : 1;
+      tugPos = Math.max(-100, Math.min(100, tugPos + dir * 18));
+      p.lean = 1.0; p.reach = 0.9;
+      SFX.grab();
+      if (Math.abs(tugPos) >= 85) {
+        const winners = players.filter(pl => pl.alive && (dir < 0 ? pl.id < 2 : pl.id >= 2));
+        winners.forEach(w => { w.pts += 60; w.eat = 1.5; });
+        SFX.win();
+        popup(dir < 0 ? "LEFT TEAM WINS +60!" : "RIGHT TEAM WINS +60!", W / 2, 340, "#FFD166", 0, 1.3);
+        tugPos = 0;
+      }
+      return;
+    }
+
+    // REFLEX / STEAL / REVERSE
+    const validSignal = (r.mode === "REVERSE") ? (ballState === "RED") : (ballState === "GREEN");
+    const trapSignal  = (r.mode === "REVERSE") ? (ballState === "GREEN") : (ballState === "RED");
+
+    if (subPhase === "COUNTDOWN" || trapSignal) {
+      SFX.bait(); p.stun = 2.1; p.mood = "SHOCKED"; p.pts = Math.max(0, p.pts - 35); shake = 0.28;
+      popup(trapSignal ? "BAITED!! -35" : "TOO FAST!!", p.x, p.y - 165, "#E63946", 0.1, 1.2);
+      return;
+    }
+
+    if (subPhase === "ACTIVE" && validSignal && holderId === null) {
+      p.lean = 1.0; p.reach = 1.0; holderId = p.id;
+      if (activeDish.hot) {
+        SFX.spicy(); p.stun = 2.3; p.mood = "SHOCKED"; p.pts = Math.max(0, p.pts + activeDish.pts); shake = 0.35;
+        popup(`SPICY LAVA! ${activeDish.pts}`, p.x, p.y - 170, "#FF5400", -0.08, 1.3);
+        focusCamera(p.x, p.y - 40, 1.26, 0.4);
+        subPhase = "COOLDOWN"; subTimer = 2.0;
+      } else {
+        SFX.grab(); p.pts += activeDish.pts; p.eat = 2.2; p.mood = "HAPPY";
+        popup(`GRAB! +${activeDish.pts}`, p.x, p.y - 170, "#38B000", -0.09, 1.25);
+        burst(W / 2, 490, ["#FFD166", "#38B000", "#0096C7"], 22);
+        if (r.mode === "STEAL" || r.mode === "REVERSE") {
+          subPhase = "STEAL_WINDOW"; subTimer = 1.8;
+          bannerText = "STEAL THE BITE!!"; bannerSub = "[TAP NOW TO STEAL!]";
         } else {
-          SFX.grab();
-          p.pts += activeDish.pts;
-          p.eat = 2.3;
-          p.mood = "HAPPY";
-          popup(`GRAB! +${activeDish.pts}`, p.x, p.y - 170, "#38B000", -0.09, 1.25);
-          burst(W / 2, 490, ["#FFD166", "#38B000", "#0096C7"], 24);
-
-          if (r.mode === "STEAL" || r.mode === "REVERSE") {
-            subPhase = "STEAL_WINDOW";
-            subTimer = 1.85;
-            bannerText = "STEAL THE BITE!!";
-            bannerSub = "[TAP NOW TO STEAL!]";
-          } else {
-            subPhase = "COOLDOWN";
-            subTimer = 1.8;
-          }
+          subPhase = "COOLDOWN"; subTimer = 1.7;
         }
-        return;
       }
+      return;
+    }
 
-      // Steal from winner!
-      if (subPhase === "STEAL_WINDOW" && holderId !== null && holderId !== p.id) {
-        const victim = players[holderId];
-        SFX.steal();
-        p.lean = 1.0; p.reach = 1.0; p.eat = 1.9; p.mood = "HAPPY";
-        p.pts += 65;
-
-        victim.eat = 0; victim.stun = 1.6; victim.mood = "SHOCKED";
-        victim.pts = Math.max(0, victim.pts - 40);
-        holderId = p.id;
-        shake = 0.32;
-
-        popup("STEAL!! +65", p.x, p.y - 180, "#FFD166", -0.1, 1.38);
-        popup("MY CHICKEN!!", victim.x, victim.y - 155, "#E63946", 0.08, 1.05);
-        burst(p.x, p.y - 60, ["#FFD166", "#E63946", "#FFFFFF"], 28);
-        focusCamera(p.x, p.y - 45, 1.3, 0.38);
-        subPhase = "COOLDOWN";
-        subTimer = 2.0;
-      }
+    if (subPhase === "STEAL_WINDOW" && holderId !== null && holderId !== p.id) {
+      const victim = players[holderId];
+      SFX.steal(); p.lean = 1.0; p.reach = 1.0; p.eat = 1.8; p.mood = "HAPPY"; p.pts += 65;
+      victim.eat = 0; victim.stun = 1.6; victim.mood = "SHOCKED"; victim.pts = Math.max(0, victim.pts - 40);
+      holderId = p.id; shake = 0.32;
+      popup("STEAL!! +65", p.x, p.y - 180, "#FFD166", -0.1, 1.38);
+      popup("MY CHICKEN!!", victim.x, victim.y - 155, "#E63946", 0.08, 1.05);
+      focusCamera(p.x, p.y - 45, 1.3, 0.38);
+      subPhase = "COOLDOWN"; subTimer = 1.9;
     }
   }
 
@@ -346,25 +385,29 @@
     const mx = (e.clientX - rect.left) * (W / rect.width);
     const my = (e.clientY - rect.top) * (H / rect.height);
 
-    // Bottom-left YouTube Record Mode button
-    if (mx >= 18 && mx <= 370 && my >= H - 62 && my <= H - 14) {
-      youtubeAutoMode = !youtubeAutoMode;
-      SFX.count(2);
+    // Bottom-left: Auto / Manual toggle
+    if (mx >= 18 && mx <= 340 && my >= H - 62 && my <= H - 14) {
+      stats.autoMode = !stats.autoMode;
+      saveStats(); SFX.count(2);
+      return;
+    }
+    // Bottom-right: BGM toggle
+    if (mx >= W - 210 && mx <= W - 18 && my >= H - 62 && my <= H - 14) {
+      stats.bgmEnabled = !stats.bgmEnabled;
+      saveStats(); SFX.count(3);
       return;
     }
 
     if (state === "TITLE" || state === "GAMEOVER") {
-      startNewTournament();
+      startTournament();
       return;
     }
-
-    if (state === "PLAYING") {
-      triggerAction(3); // Player "YOU"
-    }
+    if (state === "PLAYING") triggerAction(3);
   });
 
-  // ================= MAIN UPDATE =================
+  // ================= UPDATE =================
   let lastT = performance.now();
+  let lavaShiftTimer = 2.0;
 
   function update(rawDt) {
     const dt = Math.min(rawDt, 0.05) * slowMo;
@@ -375,12 +418,8 @@
     slowMo += (1.0 - slowMo) * 2.6 * rawDt;
     if (shake > 0) shake -= rawDt;
 
-    confetti.forEach(c => {
-      c.x += c.vx * dt; c.y += c.vy * dt; c.vy += 450 * dt;
-      c.rot += c.vrot * dt; c.life -= rawDt;
-    });
+    confetti.forEach(c => { c.x += c.vx * dt; c.y += c.vy * dt; c.vy += 450 * dt; c.rot += c.vrot * dt; c.life -= rawDt; });
     confetti = confetti.filter(c => c.life > 0);
-
     callouts.forEach(c => { c.y += c.vy * dt; c.life -= rawDt; });
     callouts = callouts.filter(c => c.life > 0);
 
@@ -389,24 +428,19 @@
       if (ruleCardTimer <= 0) state = "PLAYING";
       return;
     }
-
     if (state !== "PLAYING") return;
 
     const r = ROUNDS[roundIdx];
     roundTimer -= rawDt;
-    totalElapsed += rawDt;
+    totalElapsed = Math.min(TOTAL_TIME, totalElapsed + rawDt);
 
     players.forEach(p => {
       if (p.lean > 0) p.lean = Math.max(0, p.lean - rawDt * 2.0);
       if (p.reach > 0) p.reach = Math.max(0, p.reach - rawDt * 2.2);
-      if (p.stun > 0) {
-        p.stun = Math.max(0, p.stun - rawDt);
-        if (p.stun === 0) p.mood = p.id === 2 ? "ANGRY" : "HAPPY";
-      }
+      if (p.stun > 0) { p.stun = Math.max(0, p.stun - rawDt); if (p.stun === 0) p.mood = p.id === 2 ? "ANGRY" : "HAPPY"; }
       if (p.eat > 0) p.eat = Math.max(0, p.eat - rawDt);
     });
 
-    // End of round -> Eliminate lowest score
     if (roundTimer <= 0) {
       if (r.elim) {
         const alive = players.filter(p => p.alive);
@@ -414,50 +448,41 @@
           alive.sort((a, b) => a.pts - b.pts);
           const out = alive[0];
           out.alive = false;
-          SFX.elim();
-          shake = 0.42;
+          SFX.elim(); shake = 0.42;
           popup(`${out.name} ELIMINATED!`, out.x, out.y - 175, "#E63946", 0, 1.35);
-          burst(out.x, out.y - 60, ["#E63946", "#140F2D"], 32);
+          burst(out.x, out.y - 60, ["#E63946", "#140F2D"], 30);
         }
       }
-
-      if (roundIdx + 1 < ROUNDS.length) {
-        beginRound(roundIdx + 1);
-      } else {
+      if (roundIdx + 1 < ROUNDS.length) beginRound(roundIdx + 1);
+      else {
         state = "GAMEOVER";
+        const topPts = Math.max(...players.map(p => p.pts));
+        if (topPts > stats.bestScore) { stats.bestScore = topPts; saveStats(); }
         SFX.win();
         burst(W / 2, H / 2, ["#FFD166", "#38B000", "#E63946", "#0096C7"], 60);
       }
       return;
     }
 
-    // Mode 1: NUMBER
     if (r.mode === "NUMBER") {
-      if (subPhase === "COUNTDOWN") {
-        subTimer -= dt;
-        if (subTimer <= 0) { subPhase = "ACTIVE"; SFX.go(); }
-      } else if (subPhase === "ACTIVE") {
+      if (subPhase === "COUNTDOWN") { subTimer -= dt; if (subTimer <= 0) { subPhase = "ACTIVE"; SFX.go(); } }
+      else if (subPhase === "ACTIVE") {
         subTimer -= dt;
         if (subTimer <= 0) {
           subTimer = 0.85 / r.speed;
           const alive = players.filter(p => p.alive && p.stun <= 0);
           if (alive.length) {
             const actor = alive[turnCursor++ % alive.length];
-            if (actor.id !== 3 || youtubeAutoMode) triggerAction(actor.id);
+            if (actor.id !== 3 || stats.autoMode) triggerAction(actor.id);
           }
         }
-      } else if (subPhase === "COOLDOWN") {
-        subTimer -= dt;
-        if (subTimer <= 0) { setupNumberCards(); subPhase = "ACTIVE"; subTimer = 0.6; }
-      }
+      } else { subTimer -= dt; if (subTimer <= 0) { setupNumberCards(); subPhase = "ACTIVE"; subTimer = 0.6; } }
       return;
     }
 
-    // Mode 2: SPIN
     if (r.mode === "SPIN") {
       if (wheelVel > 0.18) {
-        wheelAngle += wheelVel * dt;
-        wheelVel *= Math.pow(0.36, dt);
+        wheelAngle += wheelVel * dt; wheelVel *= Math.pow(0.36, dt);
         if (Math.random() < 0.22) SFX.count(1);
       } else if (subPhase !== "COOLDOWN") {
         const idx = Math.floor(((wheelAngle % (Math.PI * 2)) / (Math.PI * 2)) * WHEEL_ITEMS.length);
@@ -465,488 +490,195 @@
         const alive = players.filter(p => p.alive);
         const target = alive[Math.floor(Math.random() * alive.length)];
         target.lean = 1.0; target.reach = 1.0;
-
         if (res.includes("+")) {
           const pts = parseInt(res.replace(/\D/g, ''));
-          target.pts += pts; target.eat = 1.7; target.mood = "HAPPY";
-          SFX.grab();
+          target.pts += pts; target.eat = 1.7; SFX.grab();
           popup(`${target.name} ${res}`, target.x, target.y - 165, "#38B000", -0.07, 1.2);
-          burst(target.x, target.y - 70, ["#38B000", "#FFD166"], 22);
         } else if (res.includes("LAVA")) {
-          target.pts = Math.max(0, target.pts - 50); target.stun = 2.0; target.mood = "SHOCKED";
-          SFX.spicy();
+          target.pts = Math.max(0, target.pts - 50); target.stun = 2.0; SFX.spicy();
           popup(`${target.name} LAVA -50!`, target.x, target.y - 165, "#FF5400", 0.08, 1.25);
         } else if (res.includes("STEAL")) {
           alive.sort((a, b) => b.pts - a.pts);
           const top = alive[0];
-          if (top.id !== target.id) {
-            top.pts = Math.max(0, top.pts - 60); target.pts += 60;
-            SFX.steal();
-            popup(`${target.name} STOLE 60!`, target.x, target.y - 170, "#FFD166", -0.08, 1.3);
-            focusCamera(target.x, target.y - 45, 1.22, 0.48);
-          }
-        } else {
-          target.stun = 1.8; target.mood = "SHOCKED";
-          SFX.bait();
-          popup(`${target.name} FROZEN!`, target.x, target.y - 165, "#0096C7", 0.06, 1.15);
-        }
-        bannerText = `WHEEL: ${res}`;
-        subPhase = "COOLDOWN";
-        subTimer = 2.1;
-      } else {
-        subTimer -= dt;
-        if (subTimer <= 0) {
-          subPhase = "COUNTDOWN";
-          wheelVel = 16 + Math.random() * 8;
-          bannerText = "SPINNING TABLE!";
-        }
-      }
+          if (top.id !== target.id) { top.pts = Math.max(0, top.pts - 60); target.pts += 60; SFX.steal(); }
+        } else { target.stun = 1.8; SFX.bait(); }
+        bannerText = `WHEEL: ${res}`; subPhase = "COOLDOWN"; subTimer = 2.0;
+      } else { subTimer -= dt; if (subTimer <= 0) { subPhase = "COUNTDOWN"; wheelVel = 16 + Math.random() * 8; } }
       return;
     }
 
-    // Modes 3, 4, 5: REFLEX / STEAL / REVERSE
+    if (r.mode === "LAVA") {
+      lavaShiftTimer -= dt;
+      if (lavaShiftTimer <= 0) { lavaShiftTimer = 2.2; lavaTile = Math.floor(Math.random() * 4); SFX.count(2); }
+      players.forEach(p => {
+        if (!p.alive || p.stun > 0) return;
+        if (p.id === 3 && !stats.autoMode) return;
+        if (Math.random() < 0.03 * r.speed) triggerAction(p.id);
+      });
+      return;
+    }
+
+    if (r.mode === "FAKE_FOOD" || r.mode === "TUG") {
+      players.forEach(p => {
+        if (!p.alive || p.stun > 0) return;
+        if (p.id === 3 && !stats.autoMode) return;
+        if (Math.random() < 0.035 * r.speed) triggerAction(p.id);
+      });
+      return;
+    }
+
+    // REFLEX / STEAL / REVERSE
     if (subPhase === "COUNTDOWN") {
       subTimer -= dt * r.speed;
       if (subTimer <= 0) {
         countStep++;
-        if (countStep === 1) {
-          bannerText = "1..."; bannerSub = "GET READY..."; SFX.count(1); subTimer = 0.72;
-        } else if (countStep === 2) {
-          bannerText = "1... 2..."; bannerSub = "WATCH THE BALL!"; SFX.count(2); subTimer = 0.72 + Math.random() * 0.45;
-        } else if (countStep === 3) {
+        if (countStep === 1) { bannerText = "1..."; bannerSub = "GET READY..."; SFX.count(1); subTimer = 0.7; }
+        else if (countStep === 2) { bannerText = "1... 2..."; bannerSub = "WATCH THE BALL!"; SFX.count(2); subTimer = 0.7 + Math.random() * 0.4; }
+        else {
           activeDish = DISHES[Math.floor(Math.random() * DISHES.length)];
           holderId = null;
           const isRed = Math.random() < (r.mode === "REVERSE" ? 0.65 : 0.34);
           ballState = isRed ? "RED" : "GREEN";
-
           if (r.mode === "REVERSE") {
             bannerText = isRed ? "1... 2... 3... GO! (RED!)" : "1... 2... 3... TRAP! (GREEN!)";
             bannerSub = isRed ? "[RED = GRAB NOW!]" : "[DON'T TOUCH GREEN!]";
-            isRed ? SFX.go() : SFX.bait();
           } else {
             bannerText = isRed ? "1... 2... 3... STOP!!" : "1... 2... 3... GO!";
             bannerSub = isRed ? "[FAKE SIGNAL!]" : "[TAP TO GRAB!]";
-            isRed ? SFX.bait() : SFX.go();
           }
-          subPhase = "ACTIVE";
-          subTimer = 2.1;
+          isRed ? SFX.bait() : SFX.go();
+          subPhase = "ACTIVE"; subTimer = 2.0;
         }
       }
     } else if (subPhase === "ACTIVE") {
       subTimer -= dt;
       const shouldGrab = (r.mode === "REVERSE") ? (ballState === "RED") : (ballState === "GREEN");
-
       players.forEach(p => {
-        if (!p.alive || p.stun > 0) return;
-        if (p.id === 3 && !youtubeAutoMode) return;
-        if (!shouldGrab) {
-          if (Math.random() < 0.014 * r.speed) triggerAction(p.id);
-        } else if (holderId === null) {
-          if (Math.random() < 0.068 * r.speed) triggerAction(p.id);
-        }
+        if (!p.alive || p.stun > 0 || (p.id === 3 && !stats.autoMode)) return;
+        if (!shouldGrab && Math.random() < 0.014 * r.speed) triggerAction(p.id);
+        else if (shouldGrab && holderId === null && Math.random() < 0.068 * r.speed) triggerAction(p.id);
       });
-
-      if (subTimer <= 0) { subPhase = "COOLDOWN"; subTimer = 1.0; }
+      if (subTimer <= 0) { subPhase = "COOLDOWN"; subTimer = 0.9; }
     } else if (subPhase === "STEAL_WINDOW") {
       subTimer -= dt;
       players.forEach(p => {
-        if (!p.alive || p.stun > 0 || p.id === holderId) return;
-        if (p.id === 3 && !youtubeAutoMode) return;
+        if (!p.alive || p.stun > 0 || p.id === holderId || (p.id === 3 && !stats.autoMode)) return;
         if (Math.random() < 0.05 * r.speed) triggerAction(p.id);
       });
-      if (subTimer <= 0) { subPhase = "COOLDOWN"; subTimer = 0.9; }
-    } else if (subPhase === "COOLDOWN") {
+      if (subTimer <= 0) { subPhase = "COOLDOWN"; subTimer = 0.85; }
+    } else {
       subTimer -= dt;
-      if (subTimer <= 0) {
-        subPhase = "COUNTDOWN";
-        countStep = 0;
-        ballState = "WAIT";
-        subTimer = 0.65;
-      }
+      if (subTimer <= 0) { subPhase = "COUNTDOWN"; countStep = 0; ballState = "WAIT"; subTimer = 0.6; }
     }
   }
 
-  // ================= RICH 2D VECTOR CARTOON RENDERING =================
+  // ================= RENDER =================
   function rRect(x, y, w, h, r, fill, stroke = "#140F2D", lw = 4) {
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke && lw > 0) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.stroke(); }
   }
 
   function drawArena() {
-    // Deep TV Studio Backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, "#311E6E");
-    bg.addColorStop(0.6, "#1E1344");
-    bg.addColorStop(1, "#120B2B");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
+    bg.addColorStop(0, "#311E6E"); bg.addColorStop(0.6, "#1E1344"); bg.addColorStop(1, "#120B2B");
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 
-    // Animated Spotlights
     const t = performance.now() / 1000;
-    ctx.save();
-    ctx.globalAlpha = 0.16;
-    ctx.fillStyle = "#FFD166";
+    ctx.save(); ctx.globalAlpha = 0.16; ctx.fillStyle = "#FFD166";
     ctx.beginPath(); ctx.moveTo(210, 0); ctx.lineTo(40 + Math.sin(t) * 45, 560); ctx.lineTo(430 + Math.sin(t) * 45, 560); ctx.fill();
     ctx.beginPath(); ctx.moveTo(1070, 0); ctx.lineTo(850 - Math.sin(t) * 45, 560); ctx.lineTo(1240 - Math.sin(t) * 45, 560); ctx.fill();
     ctx.restore();
 
-    // Cheering Audience Silhouettes on Left & Right Wings
-    ctx.fillStyle = "#160D36";
-    for (let side = 0; side < 2; side++) {
-      const baseX = side === 0 ? 35 : 1030;
-      for (let i = 0; i < 4; i++) {
-        const cx = baseX + i * 55;
-        const bounce = Math.sin(t * 5 + i + side) * 6;
-        ctx.beginPath();
-        ctx.arc(cx, 330 + bounce, 24, 0, Math.PI * 2);
-        ctx.roundRect(cx - 26, 355 + bounce, 52, 80, 16);
-        ctx.fill();
-      }
-    }
-
-    // Colorful TV Show Bunting Flags
     const flags = ["#E63946", "#FFD166", "#38B000", "#0096C7", "#FF9F1C"];
     for (let i = 0; i < 16; i++) {
       ctx.fillStyle = flags[i % flags.length];
-      ctx.beginPath();
-      ctx.moveTo(i * 80, 118);
-      ctx.lineTo(i * 80 + 80, 118);
-      ctx.lineTo(i * 80 + 40, 166);
-      ctx.closePath();
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#140F2D";
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(i * 80, 118); ctx.lineTo(i * 80 + 80, 118); ctx.lineTo(i * 80 + 40, 166); ctx.closePath();
+      ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = "#140F2D"; ctx.stroke();
     }
 
-    // Glowing Center TV Screen Frame
     rRect(295, 175, 690, 315, 28, "#4A3294", "#FF9F1C", 6);
     rRect(312, 192, 656, 281, 20, "#6E85D6", "#140F2D", 4);
-    for (let i = 0; i < 18; i++) {
-      const on = (Math.floor(t * 5) + i) % 2 === 0;
-      ctx.fillStyle = on ? "#FFD166" : "#FF5400";
-      ctx.beginPath();
-      ctx.arc(325 + i * 37, 183, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 
-  function drawCartoonCharacter(p) {
+  function drawCharacter(p) {
     ctx.save();
     const dir = p.x < W / 2 ? 1 : -1;
-    const t = performance.now() / 160 + p.id;
-    const bob = p.alive ? Math.sin(t) * 5 : 0;
+    const bob = p.alive ? Math.sin(performance.now() / 160 + p.id) * 5 : 0;
     const stunShake = p.stun > 0 ? Math.sin(performance.now() / 30) * 8 : 0;
-    const leanShift = p.lean * dir * 32;
-
-    ctx.translate(p.x + stunShake + leanShift, p.y + bob);
+    ctx.translate(p.x + stunShake + p.lean * dir * 32, p.y + bob);
     if (!p.alive) ctx.globalAlpha = 0.28;
 
-    // Torso / Cartoon Hoodie with Collar & Drawstrings
-    ctx.save();
-    ctx.rotate(dir * p.lean * 0.14);
     rRect(-62, -78, 124, 145, 32, p.hoodie, "#140F2D", 5);
-    // Hoodie Strings
-    ctx.strokeStyle = "#FFFFFF";
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(-14, -55); ctx.lineTo(-16, -22); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(14, -55); ctx.lineTo(16, -22); ctx.stroke();
-    ctx.restore();
-
-    // Dynamic Reaching Cartoon Arm & 4-Finger Hand
     if (p.reach > 0 || p.eat > 0) {
       const ext = Math.max(p.reach, p.eat * 0.6);
-      ctx.save();
-      ctx.translate(dir * 52, -25);
-      ctx.rotate(dir * -0.18);
-      rRect(0, -18, dir * (115 * ext), 36, 18, p.hoodie, "#140F2D", 5);
-      // Cartoon Hand
-      ctx.fillStyle = "#FFDCB6";
-      ctx.beginPath();
-      ctx.arc(dir * (115 * ext), 0, 22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#140F2D";
-      ctx.stroke();
-      ctx.restore();
+      rRect(dir > 0 ? 40 : -40 - 115 * ext, -42, 115 * ext, 34, 17, p.hoodie, "#140F2D", 4);
     }
-
-    // Head with Ear & Cartoon Jaw
-    ctx.fillStyle = "#FFDCB6";
-    ctx.beginPath();
-    ctx.arc(-dir * 46, -112, 13, 0, Math.PI * 2); // Ear
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "#140F2D";
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(0, -118, 50, 0, Math.PI * 2); // Main Head
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.stroke();
-
-    // Spiky Cartoon Hair or Backward Red Cap
+    ctx.fillStyle = "#FFDCB6"; ctx.beginPath(); ctx.arc(0, -118, 50, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = "#140F2D"; ctx.stroke();
     if (p.cap) {
       rRect(-48, -168, 96, 32, 14, "#E63946", "#140F2D", 4);
-      rRect(-dir * 62, -152, dir * 56, 13, 6, "#E63946", "#140F2D", 4); // Backward visor
     } else {
-      ctx.fillStyle = p.hair;
-      ctx.beginPath();
-      ctx.moveTo(-48, -125);
-      ctx.lineTo(-42, -168);
-      ctx.lineTo(-18, -156);
-      ctx.lineTo(0, -176);
-      ctx.lineTo(22, -156);
-      ctx.lineTo(44, -166);
-      ctx.lineTo(48, -125);
-      ctx.closePath();
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.stroke();
+      ctx.fillStyle = p.hair; ctx.beginPath(); ctx.arc(0, -132, 48, Math.PI, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
-
-    // Expressive Cartoon Eyes (White Sclera + Tracking Pupils + Eyebrows)
-    const lookX = dir * 4;
-    [-16, 16].forEach((ex, i) => {
-      ctx.fillStyle = "#FFFFFF";
-      ctx.beginPath();
-      ctx.ellipse(ex, -118, 11, 14, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = "#140F2D";
-      ctx.stroke();
-
-      if (!p.alive || p.stun > 0) {
-        // Dizzy Spiral / X
-        ctx.fillStyle = "#E63946";
-        ctx.font = "18px Arial Black";
-        ctx.textAlign = "center";
-        ctx.fillText("X", ex, -112);
-      } else {
-        ctx.fillStyle = "#140F2D";
-        ctx.beginPath();
-        ctx.arc(ex + lookX, -118, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Eyebrows
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      if (p.mood === "ANGRY") {
-        ctx.moveTo(ex - 10, -138 + (i === 0 ? -3 : 4));
-        ctx.lineTo(ex + 10, -138 + (i === 0 ? 4 : -3));
-      } else if (p.mood === "SHOCKED" || p.stun > 0) {
-        ctx.moveTo(ex - 10, -142);
-        ctx.lineTo(ex + 10, -142);
-      } else {
-        ctx.moveTo(ex - 10, -136);
-        ctx.lineTo(ex + 10, -139);
-      }
-      ctx.stroke();
+    [-16, 16].forEach(ex => {
+      ctx.fillStyle = "#FFFFFF"; ctx.beginPath(); ctx.ellipse(ex, -118, 11, 14, 0, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.fillStyle = p.stun > 0 ? "#E63946" : "#140F2D";
+      ctx.beginPath(); ctx.arc(ex + dir * 4, -118, 5.5, 0, Math.PI * 2); ctx.fill();
     });
-
-    // Cartoon Mouth
-    if (p.stun > 0 || p.mood === "SHOCKED") {
-      // Wavy Panic Mouth
-      rRect(-20, -98, 40, 18, 8, "#FFFFFF", "#140F2D", 3.5);
-    } else if (p.eat > 0 || p.mood === "HAPPY") {
-      // Big Open Laughing / Eating Mouth with Tongue
-      ctx.fillStyle = "#7209B7";
-      ctx.beginPath();
-      ctx.arc(0, -96, 19, 0, Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = "#140F2D";
-      ctx.stroke();
-      ctx.fillStyle = "#FF758F";
-      ctx.beginPath();
-      ctx.arc(0, -83, 10, Math.PI, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Gritted Teeth
-      rRect(-16, -96, 32, 13, 5, "#FFFFFF", "#140F2D", 3);
-    }
-
-    // Character Name Badge
     rRect(-52, -16, 104, 28, 9, "#140F2D", "#FFD166", 2.5);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "16px Arial Black";
-    ctx.textAlign = "center";
-    ctx.fillText(p.name, 0, 4);
-
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "16px Arial Black"; ctx.textAlign = "center"; ctx.fillText(p.name, 0, 4);
     ctx.restore();
   }
 
-  function drawFoodPlate(x, y, dishType) {
-    // White Ceramic Plate
-    ctx.fillStyle = "#FFFFFF";
-    ctx.beginPath();
-    ctx.ellipse(x, y, 86, 32, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 4.5;
-    ctx.strokeStyle = "#140F2D";
-    ctx.stroke();
-
-    ctx.strokeStyle = "#D8E2DC";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(x, y, 64, 21, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    if (dishType === "chicken") {
-      // Crispy Drumsticks
-      [-18, 18].forEach((ox, idx) => {
-        ctx.save();
-        ctx.translate(x + ox, y - 6);
-        ctx.rotate(idx === 0 ? -0.35 : 0.35);
-        rRect(-28, -8, 22, 14, 6, "#FFF8E7", "#140F2D", 3.5);
-        ctx.fillStyle = "#D97724";
-        ctx.beginPath();
-        ctx.ellipse(10, 0, 24, 15, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "#140F2D";
-        ctx.stroke();
-        ctx.restore();
-      });
-    } else if (dishType === "spaghetti") {
-      // Spaghetti Mound + Red Sauce
-      ctx.fillStyle = "#FFD166";
-      ctx.beginPath();
-      ctx.arc(x, y - 4, 42, Math.PI, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#140F2D";
-      ctx.stroke();
-      ctx.fillStyle = "#E63946";
-      ctx.beginPath();
-      ctx.ellipse(x, y - 18, 28, 11, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else if (dishType === "chili") {
-      // Spicy Red Chili Pepper
-      ctx.fillStyle = "#E63946";
-      ctx.beginPath();
-      ctx.ellipse(x, y - 8, 34, 14, -0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#140F2D";
-      ctx.stroke();
-    } else {
-      // Mango Juice Carton
-      rRect(x - 18, y - 46, 36, 52, 6, "#FF9F1C", "#140F2D", 4);
-      ctx.fillStyle = "#38B000";
-      ctx.beginPath(); ctx.arc(x, y - 20, 10, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-
-  function drawTableAndProps() {
-    // Rich Cartoon Wooden Table with Perspective
-    ctx.fillStyle = "#8D4925";
-    ctx.beginPath();
-    ctx.moveTo(150, 475);
-    ctx.lineTo(1130, 475);
-    ctx.lineTo(1210, 645);
-    ctx.lineTo(70, 645);
-    ctx.closePath();
-    ctx.fill();
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = "#140F2D";
-    ctx.stroke();
-
-    // Table Top Surface
-    ctx.fillStyle = "#D48C56";
-    ctx.beginPath();
-    ctx.moveTo(160, 478);
-    ctx.lineTo(1120, 478);
-    ctx.lineTo(1185, 610);
-    ctx.lineTo(95, 610);
-    ctx.closePath();
-    ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.stroke();
-
-    // Decorative Side Plates & Juice Cartons (Matching Concept Art!)
-    drawFoodPlate(330, 565, "chicken");
-    drawFoodPlate(500, 580, "spaghetti");
-    drawFoodPlate(955, 570, "spaghetti");
-    drawFoodPlate(815, 505, "juice");
-
-    // Table Number Tags ("145", "186")
-    rRect(465, 512, 64, 30, 6, "#FFF8E7", "#140F2D", 3.5);
-    ctx.fillStyle = "#140F2D"; ctx.font = "18px Arial Black"; ctx.textAlign = "center";
-    ctx.fillText("145", 497, 534);
-
-    rRect(700, 568, 64, 30, 6, "#FFF8E7", "#140F2D", 3.5);
-    ctx.fillText("186", 732, 590);
-
+  function drawTable() {
     const r = ROUNDS[roundIdx];
+    ctx.fillStyle = "#8D4925";
+    ctx.beginPath(); ctx.moveTo(150, 475); ctx.lineTo(1130, 475); ctx.lineTo(1210, 645); ctx.lineTo(70, 645); ctx.closePath();
+    ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = "#140F2D"; ctx.stroke();
 
-    // Mode 1: Number Auction Cards
+    if (r.mode === "LAVA") {
+      players.forEach((p, idx) => {
+        const isLava = idx === lavaTile;
+        rRect(p.x - 65, 515, 130, 75, 14, isLava ? "#FF5400" : "#38B000", "#140F2D", 4);
+        if (isLava && SPRITES.flame.complete) ctx.drawImage(SPRITES.flame, p.x - 24, 524, 48, 48);
+      });
+      return;
+    }
+
+    if (r.mode === "TUG") {
+      rRect(340, 525, 600, 38, 18, "#FFF8E7", "#140F2D", 4);
+      const knobX = 640 + tugPos * 2.5;
+      ctx.fillStyle = "#E63946"; ctx.beginPath(); ctx.arc(knobX, 544, 30, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      return;
+    }
+
     if (r.mode === "NUMBER") {
       boxes.forEach((b, i) => {
         const cx = 415 + i * 150;
-        const cy = 535;
         const col = !b.open ? "#FFD166" : (b.win ? "#38B000" : "#E63946");
-        rRect(cx - 52, cy - 38, 104, 76, 14, col, "#140F2D", 5);
-        ctx.fillStyle = "#140F2D";
-        ctx.font = "32px Arial Black";
-        ctx.fillText(b.open ? b.num : "?", cx, cy + 11);
+        rRect(cx - 52, 497, 104, 76, 14, col, "#140F2D", 5);
+        ctx.fillStyle = "#140F2D"; ctx.font = "32px Arial Black"; ctx.textAlign = "center";
+        ctx.fillText(b.open ? b.num : "?", cx, 546);
       });
       return;
     }
 
-    // Mode 2: Center Spin Wheel
     if (r.mode === "SPIN") {
-      ctx.save();
-      ctx.translate(W / 2, 535);
-      ctx.rotate(wheelAngle);
+      ctx.save(); ctx.translate(W / 2, 535); ctx.rotate(wheelAngle);
       const cols = ["#38B000", "#FFD166", "#E63946", "#0096C7", "#9B5DE5", "#FF9F1C"];
       for (let i = 0; i < 6; i++) {
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 72, (i * Math.PI) / 3, ((i + 1) * Math.PI) / 3);
-        ctx.closePath();
-        ctx.fillStyle = cols[i];
-        ctx.fill();
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = "#140F2D";
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 72, (i * Math.PI) / 3, ((i + 1) * Math.PI) / 3); ctx.closePath();
+        ctx.fillStyle = cols[i]; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = "#140F2D"; ctx.stroke();
       }
       ctx.restore();
-
-      ctx.fillStyle = "#E63946";
-      ctx.beginPath();
-      ctx.moveTo(W / 2 - 14, 450); ctx.lineTo(W / 2 + 14, 450); ctx.lineTo(W / 2, 478);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
       return;
     }
 
-    // Modes 3, 4, 5: Center Active Dish + Glowing Reflex Ball
-    drawFoodPlate(575, 515, activeDish.id);
-
     const ballCol = ballState === "GREEN" ? "#38B000" : (ballState === "RED" ? "#E63946" : "#8D99AE");
-    ctx.save();
-    ctx.shadowColor = ballCol;
-    ctx.shadowBlur = ballState === "WAIT" ? 0 : 30;
-    ctx.fillStyle = ballCol;
-    ctx.beginPath();
-    ctx.arc(640, 465, 38, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = "#140F2D";
-    ctx.stroke();
-
-    // Glossy Highlight on Ball
-    ctx.fillStyle = "rgba(255,255,255,0.45)";
-    ctx.beginPath();
-    ctx.ellipse(628, 452, 12, 7, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.fillStyle = ballCol; ctx.beginPath(); ctx.arc(640, 520, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = "#140F2D"; ctx.stroke();
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "16px Arial Black"; ctx.textAlign = "center";
+    ctx.fillText(activeDish.hot ? "HOT!" : "FOOD", 640, 526);
   }
 
   function drawHUD() {
@@ -954,113 +686,73 @@
     const mm = String(Math.floor(totalElapsed / 60)).padStart(2, '0');
     const ss = String(Math.floor(totalElapsed % 60)).padStart(2, '0');
 
-    // Top-Left Elimination & Timer Box
     rRect(18, 14, 290, 86, 16, "#2B1963", "#FFD166", 4);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "15px Arial Black";
-    ctx.textAlign = "left";
-    ctx.fillText(`ELIMINATION: ${alive} REMAINING`, 34, 42);
-    ctx.fillStyle = "#FFD166";
-    ctx.font = "24px Arial Black";
-    ctx.fillText(`⏱ ${mm}:${ss} / 03:50`, 34, 78);
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "15px Arial Black"; ctx.textAlign = "left";
+    ctx.fillText(`ALIVE: ${alive} | BEST: ${stats.bestScore}`, 34, 42);
+    ctx.fillStyle = "#FFD166"; ctx.font = "24px Arial Black";
+    ctx.fillText(`⏱ ${mm}:${ss} / 05:12`, 34, 78);
 
-    // Top-Center TV Show Banner
     rRect(326, 12, 628, 94, 18, "#3D248A", "#FF9F1C", 5);
-    ctx.fillStyle = "#FFD166";
-    ctx.font = "18px Arial Black";
-    ctx.textAlign = "center";
+    ctx.fillStyle = "#FFD166"; ctx.font = "18px Arial Black"; ctx.textAlign = "center";
     ctx.fillText(ROUNDS[roundIdx].title, W / 2, 40);
-
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "32px Arial Black";
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = "#140F2D";
-    ctx.strokeText(bannerText, W / 2, 84);
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "30px Arial Black";
     ctx.fillText(bannerText, W / 2, 84);
 
-    // Top-Right 2x2 Avatar Scoreboard
     players.forEach((p, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const bx = 972 + col * 146;
-      const by = 14 + row * 46;
+      const bx = 972 + (idx % 2) * 146;
+      const by = 14 + Math.floor(idx / 2) * 46;
       rRect(bx, by, 138, 40, 12, p.alive ? "#2B1963" : "#3A3A4A", p.hoodie, 3.5);
-      // Mini Avatar Dot
-      ctx.fillStyle = p.hoodie;
-      ctx.beginPath(); ctx.arc(bx + 20, by + 20, 12, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#140F2D"; ctx.lineWidth = 2.5; ctx.stroke();
-
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "13px Arial Black";
-      ctx.textAlign = "left";
-      ctx.fillText(p.alive ? `${p.name}: ${p.pts}` : `${p.name}: OUT`, bx + 38, by + 25);
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "13px Arial Black"; ctx.textAlign = "center";
+      ctx.fillText(p.alive ? `${p.name}: ${p.pts}` : `${p.name}: OUT`, bx + 69, by + 25);
     });
 
-    // Bottom-Left YouTube Record Mode Pill
-    rRect(18, H - 62, 352, 48, 14, youtubeAutoMode ? "#E63946" : "#2B1963", "#FFFFFF", 3.5);
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = "16px Arial Black";
-    ctx.textAlign = "center";
-    ctx.fillText(youtubeAutoMode ? "▶ YOUTUBE RECORD MODE: AUTO" : "🎮 MANUAL PLAY MODE (TAP!)", 194, H - 32);
+    rRect(18, H - 62, 322, 48, 14, stats.autoMode ? "#E63946" : "#2B1963", "#FFFFFF", 3.5);
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "15px Arial Black"; ctx.textAlign = "center";
+    ctx.fillText(stats.autoMode ? "▶ YT RECORD MODE: AUTO" : "🎮 MANUAL PLAY (TAP!)", 179, H - 32);
 
-    // Bottom-Center Action Bar
-    rRect(410, H - 62, 460, 48, 14, "#2B1963", "#FFD166", 3.5);
-    ctx.fillStyle = "#FFD166";
-    ctx.font = "18px Arial Black";
-    ctx.fillText(bannerSub, W / 2, H - 32);
+    rRect(360, H - 62, 540, 48, 14, "#2B1963", "#FFD166", 3.5);
+    ctx.fillStyle = "#FFD166"; ctx.font = "17px Arial Black";
+    ctx.fillText(bannerSub, 630, H - 32);
+
+    rRect(W - 210, H - 62, 192, 48, 14, stats.bgmEnabled ? "#38B000" : "#4A4E69", "#FFFFFF", 3.5);
+    ctx.fillStyle = "#FFFFFF"; ctx.font = "15px Arial Black";
+    ctx.fillText(stats.bgmEnabled ? "♪ BGM: ON (NO-CP)" : "♪ BGM: OFF", W - 114, H - 32);
   }
 
   function drawOverlays() {
     if (state === "TITLE") {
-      ctx.fillStyle = "rgba(13, 8, 33, 0.84)";
-      ctx.fillRect(0, 0, W, H);
-      rRect(240, 150, 800, 420, 30, "#2B1963", "#FFD166", 6);
-      ctx.fillStyle = "#FFD166";
-      ctx.font = "54px Arial Black";
-      ctx.textAlign = "center";
-      ctx.fillText("FOOD REFLEX ROYALE", W / 2, 260);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "23px Arial Black";
-      ctx.fillText("5 VIRAL CHALLENGES • 3:50 TV TOURNAMENT • 16:9", W / 2, 320);
-      rRect(430, 395, 420, 88, 22, "#38B000", "#140F2D", 5);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "34px Arial Black";
-      ctx.fillText("TAP TO START SHOW!", W / 2, 452);
+      ctx.fillStyle = "rgba(13, 8, 33, 0.85)"; ctx.fillRect(0, 0, W, H);
+      rRect(240, 145, 800, 430, 30, "#2B1963", "#FFD166", 6);
+      if (SPRITES.trophy.complete) ctx.drawImage(SPRITES.trophy, W / 2 - 36, 168, 72, 72);
+      ctx.fillStyle = "#FFD166"; ctx.font = "50px Arial Black"; ctx.textAlign = "center";
+      ctx.fillText("FOOD REFLEX ROYALE V3", W / 2, 295);
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "22px Arial Black";
+      ctx.fillText("8 ROUNDS • COPYRIGHT-FREE MUSIC • 16:9 EDITION", W / 2, 345);
+      rRect(430, 405, 420, 88, 22, "#38B000", "#140F2D", 5);
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "34px Arial Black";
+      ctx.fillText("TAP TO START SHOW!", W / 2, 462);
     }
-
     if (state === "RULE_CARD") {
       const r = ROUNDS[roundIdx];
-      ctx.fillStyle = "rgba(13, 8, 33, 0.78)";
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(13, 8, 33, 0.8)"; ctx.fillRect(0, 0, W, H);
       rRect(250, 210, 780, 280, 26, "#3D248A", "#FF9F1C", 6);
-      ctx.fillStyle = "#FFD166";
-      ctx.font = "36px Arial Black";
-      ctx.textAlign = "center";
+      ctx.fillStyle = "#FFD166"; ctx.font = "36px Arial Black"; ctx.textAlign = "center";
       ctx.fillText(r.title, W / 2, 315);
-      ctx.fillStyle = "#FFFFFF";
-      ctx.font = "24px Arial Black";
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "24px Arial Black";
       ctx.fillText(r.rule, W / 2, 385);
     }
-
     if (state === "GAMEOVER") {
       const rank = [...players].sort((a, b) => b.pts - a.pts);
-      ctx.fillStyle = "rgba(13, 8, 33, 0.88)";
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "rgba(13, 8, 33, 0.9)"; ctx.fillRect(0, 0, W, H);
       rRect(250, 130, 780, 460, 30, "#2B1963", "#38B000", 6);
-      ctx.fillStyle = "#FFD166";
-      ctx.font = "48px Arial Black";
-      ctx.textAlign = "center";
-      ctx.fillText(`🏆 WINNER: ${rank[0].name}!`, W / 2, 220);
-
+      ctx.fillStyle = "#FFD166"; ctx.font = "46px Arial Black"; ctx.textAlign = "center";
+      ctx.fillText(`🏆 CHAMPION: ${rank[0].name}!`, W / 2, 220);
       rank.forEach((p, idx) => {
-        ctx.fillStyle = idx === 0 ? "#38B000" : "#FFFFFF";
-        ctx.font = "27px Arial Black";
+        ctx.fillStyle = idx === 0 ? "#38B000" : "#FFFFFF"; ctx.font = "27px Arial Black";
         ctx.fillText(`#${idx + 1}   ${p.name}  —  ${p.pts} PTS`, W / 2, 290 + idx * 46);
       });
-
       rRect(440, 490, 400, 74, 20, "#FFD166", "#140F2D", 5);
-      ctx.fillStyle = "#140F2D";
-      ctx.font = "28px Arial Black";
+      ctx.fillStyle = "#140F2D"; ctx.font = "28px Arial Black";
       ctx.fillText("NEW TOURNAMENT", W / 2, 537);
     }
   }
@@ -1074,35 +766,19 @@
     ctx.translate(-camX, -camY);
 
     drawArena();
-    players.forEach(drawCartoonCharacter);
-    drawTableAndProps();
+    players.forEach(drawCharacter);
+    drawTable();
 
-    // Confetti
     confetti.forEach(c => {
-      ctx.save();
-      ctx.translate(c.x, c.y);
-      ctx.rotate(c.rot);
-      ctx.fillStyle = c.color;
-      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
-      ctx.restore();
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
+      ctx.fillStyle = c.color; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); ctx.restore();
     });
-
-    // Comic Callout Popups ("GRAB!", "STEAL!", "TOO FAST!")
     callouts.forEach(c => {
-      ctx.save();
-      ctx.translate(c.x, c.y);
-      ctx.rotate(c.rot);
-      ctx.scale(c.scale, c.scale);
-      ctx.font = "34px Arial Black";
-      ctx.textAlign = "center";
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = "#140F2D";
-      ctx.strokeText(c.text, 0, 0);
-      ctx.fillStyle = c.color;
-      ctx.fillText(c.text, 0, 0);
-      ctx.restore();
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot); ctx.scale(c.scale, c.scale);
+      ctx.font = "34px Arial Black"; ctx.textAlign = "center";
+      ctx.lineWidth = 8; ctx.strokeStyle = "#140F2D"; ctx.strokeText(c.text, 0, 0);
+      ctx.fillStyle = c.color; ctx.fillText(c.text, 0, 0); ctx.restore();
     });
-
     ctx.restore();
 
     drawHUD();
@@ -1116,7 +792,6 @@
     render();
     requestAnimationFrame(loop);
   }
-
   requestAnimationFrame(loop);
 })();
 </script>
