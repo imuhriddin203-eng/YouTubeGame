@@ -41,11 +41,10 @@ jobs:
           fi
           chmod +x gradlew
 
-      - name: Debug repo files
+      - name: Verify AndroidManifest.xml
         run: |
-          pwd
-          ls -la app/src/main || true
-          find . -maxdepth 5 -iname "*manifest*"
+          ls -la app/src/main/AndroidManifest.xml
+          head -n 5 app/src/main/AndroidManifest.xml
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --no-daemon --warning-mode summary
